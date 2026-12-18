@@ -9,20 +9,20 @@ local rootPart = character:WaitForChild("HumanoidRootPart")
 
 -- Основные настройки
 local config = {
+	Enabled = true,   -- Общее включение/выключение системы
 	Height = 0,
 	Distance = 5,
 	Width = 6,
 	Spread = 2,
 	Speed = 3,
-	Mode = "Hover",
 	Punching = false,
 	Selecting = false
 }
 
 local controlledParts = {}
-local selectedData = nil -- Текущий выбранный блок для ручной настройки
+local selectedData = nil
 
--- Визуальная рамка и 3D-стрелки для выбранного блока
+-- Визуальная рамка и 3D-стрелки
 local selectionBox = Instance.new("SelectionBox")
 selectionBox.Color3 = Color3.fromRGB(0, 255, 120)
 selectionBox.LineThickness = 0.05
@@ -33,9 +33,11 @@ handles.Style = Enum.HandlesStyle.Movement
 handles.Color3 = Color3.fromRGB(0, 255, 120)
 handles.Parent = player:WaitForChild("PlayerGui")
 
--- Функция захвата блока
+-- Функция захвата блока (с защитой от пола и персонажа)
 local function attachPart(part)
+	if not config.Enabled then return end
 	if not part:IsA("BasePart") or part.Anchored or part:IsDescendantOf(character) then return end
+	if part.Name == "Baseplate" or part.Name == "Terrain" then return end
 	if part:FindFirstChild("TelekinesisBP") then return end
 
 	part.CanCollide = false
@@ -63,21 +65,45 @@ local function attachPart(part)
 			math.random(-100, 100) / 100,
 			math.random(-100, 100) / 100
 		),
-		CustomOffset = nil, -- Если задано вручную, игнорирует Spread
-		OrbitAngle = math.random() * math.pi * 2
+		CustomOffset = nil
 	}
 	table.insert(controlledParts, data)
 end
 
-for _, item in ipairs(workspace:GetDescendants()) do
-	attachPart(item)
+-- Функция полного отключения и сброса всех блоков
+local function setSystemEnabled(state)
+	config.Enabled = state
+	if state then
+		for _, item in ipairs(workspace:GetDescendants()) do
+			attachPart(item)
+		end
+	else
+		-- Отпускаем все блоки и возвращаем им физику
+		for _, data in ipairs(controlledParts) do
+			if data.BodyPos then data.BodyPos:Destroy() end
+			if data.BodyGyro then data.BodyGyro:Destroy() end
+			if data.Part and data.Part.Parent then
+				data.Part.CanCollide = true
+			end
+		end
+		table.clear(controlledParts)
+		selectedData = nil
+		selectionBox.Adornee = nil
+		handles.Adornee = nil
+	end
 end
+
+-- Первый запуск
+setSystemEnabled(true)
+
 workspace.DescendantAdded:Connect(function(item)
 	task.wait(0.1)
-	attachPart(item)
+	if config.Enabled then
+		attachPart(item)
+	end
 end)
 
--- Логика перетаскивания 3D-стрелок
+-- Логика 3D-стрелок
 local dragStartOffset = Vector3.new()
 handles.MouseButton1Down:Connect(function()
 	if selectedData then
@@ -88,12 +114,11 @@ end)
 handles.MouseDrag:Connect(function(face, distance)
 	if not selectedData then return end
 	local axis = Vector3.FromNormalId(face)
-	-- Переводим направление стрелки в локальные координаты руки
 	selectedData.CustomOffset = dragStartOffset + (axis * distance)
 end)
 
 -- ==========================================
--- СОЗДАНИЕ ИНТЕРФЕЙСА (GUI)
+-- ИНТЕРФЕЙС (GUI)
 -- ==========================================
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "HandsControlGUI"
@@ -101,8 +126,8 @@ screenGui.ResetOnSpawn = true
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 250, 0, 430)
-mainFrame.Position = UDim2.new(1, -270, 0.5, -215)
+mainFrame.Size = UDim2.new(0, 250, 0, 470)
+mainFrame.Position = UDim2.new(1, -270, 0.5, -235)
 mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -141,10 +166,31 @@ local minimized = false
 toggleBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	contentFrame.Visible = not minimized
-	mainFrame.Size = minimized and UDim2.new(0, 250, 0, 35) or UDim2.new(0, 250, 0, 430)
+	mainFrame.Size = minimized and UDim2.new(0, 250, 0, 35) or UDim2.new(0, 250, 0, 470)
 end)
 
-local yOffset = 5
+-- Кнопка ВКЛ / ВЫКЛ системы
+local powerBtn = Instance.new("TextButton")
+powerBtn.Size = UDim2.new(1, -20, 0, 32)
+powerBtn.Position = UDim2.new(0, 10, 0, 5)
+powerBtn.BackgroundColor3 = Color3.fromRGB(50, 170, 80)
+powerBtn.Text = "Статус: ВКЛ [Клавиша G]"
+powerBtn.TextColor3 = Color3.new(1, 1, 1)
+powerBtn.Font = Enum.Font.GothamBold
+powerBtn.TextSize = 12
+powerBtn.Parent = contentFrame
+Instance.new("UICorner", powerBtn).CornerRadius = UDim.new(0, 6)
+
+local function togglePower()
+	local newState = not config.Enabled
+	setSystemEnabled(newState)
+	powerBtn.Text = newState and "Статус: ВКЛ [Клавиша G]" or "Статус: ВЫКЛ [Клавиша G]"
+	powerBtn.BackgroundColor3 = newState and Color3.fromRGB(50, 170, 80) or Color3.fromRGB(180, 50, 50)
+end
+
+powerBtn.MouseButton1Click:Connect(togglePower)
+
+local yOffset = 43
 local function createAdjuster(labelText, key, step, minVal, maxVal)
 	local row = Instance.new("Frame")
 	row.Size = UDim2.new(1, -20, 0, 30)
@@ -215,6 +261,7 @@ selectBtn.Parent = contentFrame
 Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 6)
 
 selectBtn.MouseButton1Click:Connect(function()
+	if not config.Enabled then return end
 	config.Selecting = not config.Selecting
 	selectBtn.Text = config.Selecting and "Выбрать блок: КЛИКНИ ПО БЛОКУ" or "Выбрать блок: ВЫКЛ"
 	selectBtn.BackgroundColor3 = config.Selecting and Color3.fromRGB(60, 170, 90) or Color3.fromRGB(200, 130, 40)
@@ -238,7 +285,6 @@ selectedLabel.Font = Enum.Font.GothamBold
 selectedLabel.TextSize = 11
 selectedLabel.Parent = editFrame
 
--- Кнопка смены руки для выбранного блока (Левая / Правая)
 local handSwitchBtn = Instance.new("TextButton")
 handSwitchBtn.Size = UDim2.new(1, -16, 0, 24)
 handSwitchBtn.Position = UDim2.new(0, 8, 0, 26)
@@ -253,16 +299,13 @@ Instance.new("UICorner", handSwitchBtn).CornerRadius = UDim.new(0, 5)
 handSwitchBtn.MouseButton1Click:Connect(function()
 	if not selectedData then return end
 	selectedData.Hand = (selectedData.Hand == "Left") and "Right" or "Left"
-	handSwitchBtn.Text = "Рука: " .. (selectedData.Hand == "Left" and "Левая" or "Правая") .. " (Сменить)"
+		handSwitchBtn.Text = "Рука: " .. (selectedData.Hand == "Left" and "Левая" or "Правая") .. " (Сменить)"
 end)
-
--- Кнопки точного сдвига X, Y, Z для выбранного блока
 local axes = {
 	{name = "X", vec = Vector3.new(0.5, 0, 0), xPos = 8},
 	{name = "Y", vec = Vector3.new(0, 0.5, 0), xPos = 82},
 	{name = "Z", vec = Vector3.new(0, 0, 0.5), xPos = 156}
 }
-
 for _, ax in ipairs(axes) do
 	local pBtn = Instance.new("TextButton")
 	pBtn.Size = UDim2.new(0, 66, 0, 24)
@@ -274,7 +317,6 @@ for _, ax in ipairs(axes) do
 	pBtn.TextSize = 11
 	pBtn.Parent = editFrame
 	Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 5)
-
 	local mBtn = Instance.new("TextButton")
 	mBtn.Size = UDim2.new(0, 66, 0, 24)
 	mBtn.Position = UDim2.new(0, ax.xPos, 0, 84)
@@ -285,21 +327,20 @@ for _, ax in ipairs(axes) do
 	mBtn.TextSize = 11
 	mBtn.Parent = editFrame
 	Instance.new("UICorner", mBtn).CornerRadius = UDim.new(0, 5)
-
 	pBtn.MouseButton1Click:Connect(function()
 		if not selectedData then return end
 		local cur = selectedData.CustomOffset or (selectedData.RawOffset * config.Spread)
 		selectedData.CustomOffset = cur + ax.vec
 	end)
 	mBtn.MouseButton1Click:Connect(function()
-			if not selectedData then return end
+		if not selectedData then return end
 		local cur = selectedData.CustomOffset or (selectedData.RawOffset * config.Spread)
 		selectedData.CustomOffset = cur - ax.vec
 	end)
 end
--- Клик мышкой по блоку в мире
+-- Клик мышкой по блоку
 mouse.Button1Down:Connect(function()
-	if not config.Selecting then return end
+	if not config.Selecting or not config.Enabled then return end
 	local target = mouse.Target
 	if not target then return end
 	for _, data in ipairs(controlledParts) do
@@ -309,7 +350,6 @@ mouse.Button1Down:Connect(function()
 			handles.Adornee = target
 			selectedLabel.Text = "Выбран: " .. target.Name
 			handSwitchBtn.Text = "Рука: " .. (data.Hand == "Left" and "Левая" or "Правая") .. " (Сменить)"
-			-- Выключаем режим поиска после выбора
 			config.Selecting = false
 			selectBtn.Text = "Выбрать блок: ВЫКЛ"
 			selectBtn.BackgroundColor3 = Color3.fromRGB(200, 130, 40)
@@ -317,10 +357,12 @@ mouse.Button1Down:Connect(function()
 		end
 	end
 end)
--- Удар на клавишу E
+-- Горячие клавиши: G (Вкл/Выкл), E (Удар)
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then return end
-	if input.KeyCode == Enum.KeyCode.E and not config.Punching then
+	if input.KeyCode == Enum.KeyCode.G then
+		togglePower()
+	elseif input.KeyCode == Enum.KeyCode.E and config.Enabled and not config.Punching then
 		config.Punching = true
 		local origDist = config.Distance
 		config.Distance = origDist + 18
@@ -332,6 +374,7 @@ end)
 -- Главный цикл
 local angle = 0
 RunService.RenderStepped:Connect(function(dt)
+	if not config.Enabled then return end
 	if not rootPart or not rootPart.Parent then return end
 	angle += dt * config.Speed
 	for _, data in ipairs(controlledParts) do
@@ -339,7 +382,6 @@ RunService.RenderStepped:Connect(function(dt)
 			local side = (data.Hand == "Left") and -config.Width or config.Width
 			local bobY = (data.Hand == "Left") and math.sin(angle) * 1.5 or math.cos(angle) * 1.5
 			local targetCFrame = rootPart.CFrame * CFrame.new(side, config.Height + bobY, -config.Distance)
-			-- Если блок настроили вручную, берем CustomOffset, иначе обычный разброс
 			local finalOffset = data.CustomOffset or (data.RawOffset * config.Spread)
 			data.BodyPos.Position = (targetCFrame * CFrame.new(finalOffset)).Position
 			data.BodyGyro.CFrame = rootPart.CFrame
